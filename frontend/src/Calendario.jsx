@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus, Video } from "lucide-react";
 import { apiFetch, apiSend } from "./apiClient";
-import { addDays, dateKey, startOfWeek } from "./dates";
+import { addDays, dateKey, defaultSlotInput, startOfWeek } from "./dates";
 import { useLocale } from "./localeContext";
 import { patientLanguages } from "./translations";
 import { useResource } from "./useResource";
@@ -139,7 +139,7 @@ export default function Calendario() {
   return (
     <>
       <PageHeading title={t("calendar")} description={t("calendarIntro")}>
-        {canEdit && <button className="button button-primary" onClick={() => openNew(`${dateKey(view === "month" ? new Date() : cursor)}T09:00`)}><CalendarPlus size={16} aria-hidden="true" />{t("newAppointment")}</button>}
+        {canEdit && <button className="button button-primary" onClick={() => openNew(defaultSlotInput(dateKey(view === "month" ? new Date() : cursor)))}><CalendarPlus size={16} aria-hidden="true" />{t("newAppointment")}</button>}
       </PageHeading>
 
       <div className="calendar-toolbar">
@@ -178,10 +178,10 @@ export default function Calendario() {
                 return (
                   <div key={key} className={`month-cell${day.getMonth() !== cursor.getMonth() ? " outside" : ""}${key === todayKey ? " today" : ""}`}
                     {...dropProps((appointment) => `${key} ${appointment.fecha.slice(11, 16)}`)}
-                    onDoubleClick={() => openNew(`${key}T09:00`)}>
+                    onDoubleClick={() => openNew(defaultSlotInput(key))}>
                     <div className="month-cell-head">
                       <button className="day-number" onClick={() => { setCursor(day); setView("day"); }} aria-label={new Intl.DateTimeFormat(locale, { dateStyle: "full" }).format(day)}>{day.getDate()}</button>
-                      {canEdit && <button className="cell-add" onClick={() => openNew(`${key}T09:00`)} aria-label={`${t("newAppointment")} · ${new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(day)}`}><Plus size={14} aria-hidden="true" /></button>}
+                      {canEdit && <button className="cell-add" onClick={() => openNew(defaultSlotInput(key))} aria-label={`${t("newAppointment")} · ${new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(day)}`}><Plus size={14} aria-hidden="true" /></button>}
                     </div>
                     {items.slice(0, 3).map((a) => (
                       <button key={a.id} className={`event-chip status-${a.estado}`} {...eventProps(a)}>

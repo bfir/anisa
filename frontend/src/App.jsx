@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Routes, Route, Link } from "react-router-dom";
+import { Routes, Route, Link, Navigate } from "react-router-dom";
 import { ArrowRight } from "lucide-react";
 import { getToken, login } from "./apiClient";
 import { useLocale } from "./localeContext";
@@ -100,6 +100,7 @@ function App() {
         <Route path="/pacientes" element={<Pacientes />} />
         <Route path="/pacientes/:id" element={<PacienteFicha />} />
         <Route path="/citas" element={<Calendario />} />
+        <Route path="/calendario" element={<Navigate to="/citas" replace />} />
         <Route path="/videoconsultas" element={<Videoconsultas />} />
         <Route path="/videoconsultas/:id" element={<VideoSala />} />
         <Route path="/mensajes" element={<Mensajes />} />
