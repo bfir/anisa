@@ -25,6 +25,8 @@ export const messages = {
   demoNote: ["Datos sintéticos para demostrar los flujos del equipo.", "Synthetic data to demonstrate the team's workflows.", "بيانات اصطناعية لعرض سير عمل الفريق.", "Données synthétiques pour illustrer le travail de l’équipe."],
   loginTitle: ["Más tiempo para tus pacientes.", "More time for your patients.", "وقت أكثر لمرضاك.", "Plus de temps pour vos patients."],
   loginIntro: ["Citas, mensajes y documentación en un solo espacio de trabajo.", "Appointments, messages and documentation in one workspace.", "المواعيد والرسائل والوثائق في مساحة عمل واحدة.", "Rendez-vous, messages et documentation dans un seul espace de travail."],
+  demoAccess: ["Entrar como demo", "Try the demo", "جرّب النسخة التجريبية", "Essayer la démo"],
+  orSignIn: ["o accede con tu cuenta", "or sign in with your account", "أو سجّل الدخول بحسابك", "ou connectez-vous avec votre compte"],
   signIn: ["Iniciar sesión", "Sign in", "تسجيل الدخول", "Se connecter"],
   signInIntro: ["Accede al espacio de trabajo de tu equipo.", "Access your team's workspace.", "ادخل إلى مساحة عمل فريقك.", "Accédez à l’espace de travail de votre équipe."],
   email: ["Correo electrónico", "Email", "البريد الإلكتروني", "E-mail"],
