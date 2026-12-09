@@ -124,7 +124,7 @@ export default function Calendario() {
   const eventProps = (appointment) => ({
     onClick: () => setModal({ type: "detail", item: appointment }),
     draggable: canEdit && ACTIVE.includes(appointment.estado),
-    onDragStart: (event) => { dragged.current = appointment; event.dataTransfer.effectAllowed = "move"; },
+    onDragStart: (event) => { dragged.current = appointment; event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(appointment.id)); },
     onDragEnd: () => { dragged.current = null; },
   });
 
