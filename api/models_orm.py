@@ -203,3 +203,31 @@ class DocumentoChunk(Base):
     seccion = Column(String)     # encabezado "##" de esa sección, p. ej. "Documentación requerida"
     texto = Column(String)
     embedding = Column(Vector(DIMENSION_EMBEDDING))
+
+
+class CorreoEntrante(Base):
+    """Correo que llega al buzón de la clínica desde fuera (pacientes o desconocidos): solicitudes
+    de cita, dudas sobre tratamientos, facturación… Entra por el webhook del proveedor de correo
+    (ver api/buzon.py). Si el remitente coincide con el email de una ficha, queda vinculado."""
+    __tablename__ = "correos_entrantes"
+    id = Column(Integer, primary_key=True)
+    mensaje_id = Column(String, nullable=True, unique=True)  # Message-ID: evita duplicados si el proveedor reintenta
+    remitente_email = Column(String, nullable=False, index=True)
+    remitente_nombre = Column(String, nullable=True)
+    asunto = Column(String, nullable=True)
+    cuerpo = Column(Text, nullable=False)
+    recibido_en = Column(String, nullable=False, index=True)
+    idioma = Column(String, nullable=True)
+    categoria = Column(String, nullable=False, default="otro")  # cita | tratamiento | facturacion | otro
+    estado = Column(String, nullable=False, default="nuevo")   # nuevo | leido | respondido | archivado
+    paciente_id = Column(Integer, ForeignKey("pacientes.id"), nullable=True, index=True)
+    # Lo rellena el asistente al analizar el correo (ayuda de lectura; no ejecuta nada).
+    traduccion = Column(Text, nullable=True)
+    resumen = Column(Text, nullable=True)
+    propuesta = Column(Text, nullable=True)
+    borrador = Column(Text, nullable=True)
+    analizado_en = Column(String, nullable=True)
+    respuesta = Column(Text, nullable=True)
+    respondido_en = Column(String, nullable=True)
+    respondido_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    paciente = relationship("Paciente")

@@ -15,6 +15,7 @@ from api.modelos import (
     AccionPropuesta, DecisionAccion,
 )
 from api.rutas_gestion import router as router_gestion
+from api.rutas_buzon import router as router_buzon
 
 from fastapi.security import OAuth2PasswordRequestForm
 
@@ -149,3 +150,4 @@ def usuario_actual(usuario: Usuario = Depends(get_current_user)):
 # videoconsultas. Se incluye al final para que las rutas fijas de arriba (/citas/proximas,
 # /pacientes/buscar) tengan prioridad sobre las que llevan parámetros.
 app.include_router(router_gestion)
+app.include_router(router_buzon)

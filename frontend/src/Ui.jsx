@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { AlertCircle, Plus, RefreshCw, Search, X } from "lucide-react";
+import { AlertCircle, RefreshCw, Search, X } from "lucide-react";
 import { apiFetch } from "./apiClient";
 import { useLocale } from "./localeContext";
 import { patientLanguages } from "./translations";
@@ -7,8 +7,7 @@ import { patientLanguages } from "./translations";
 export function Brand() {
   return (
     <div className="brand" aria-label="Anisa">
-      <span className="brand-mark"><Plus size={23} strokeWidth={2.5} aria-hidden="true" /></span>
-      <span className="brand-name">anisa<span className="brand-dot">.</span></span>
+      <span className="brand-name">anisa</span><span className="brand-dot" aria-hidden="true" />
     </div>
   );
 }

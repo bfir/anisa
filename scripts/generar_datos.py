@@ -11,8 +11,9 @@ load_dotenv()
 from api.database import SessionLocal
 from api.models_orm import (
     Auditoria, Cita, Consulta, Factura, Fianza, InformeMedico, LineaFactura, Medicacion, Mensaje,
-    Pago, Paciente, Usuario, Videoconsulta,
+    CorreoEntrante, Pago, Paciente, Usuario, Videoconsulta,
 )
+from scripts.sembrar_buzon import sembrar as sembrar_buzon
 
 fake = Faker("es_ES")
 Faker.seed(42)
@@ -35,6 +36,7 @@ MEDICAMENTOS = [("Paracetamol", "1 g", "cada 8 h", "oral"), ("Omeprazol", "20 mg
 def limpiar_tablas(db):
     """Borra todo lo que hubiera antes, para partir de cero en cada ejecución."""
     # Primero lo que apunta a otras tablas (claves foráneas), después lo apuntado.
+    db.query(CorreoEntrante).delete()
     for modelo in (Videoconsulta, Consulta, InformeMedico, Medicacion, LineaFactura, Factura, Fianza):
         db.query(modelo).delete()
     db.query(Auditoria).delete()  # referencia a usuarios: hay que borrarla antes
@@ -211,11 +213,12 @@ def main():
         crear_historia(db, paciente.id)
 
     db.commit()
+    sembrar_buzon(db)
 
     for modelo, nombre in [
         (Paciente, "pacientes"), (Cita, "citas"), (Consulta, "consultas"), (Factura, "facturas"),
         (Fianza, "fianzas"), (Medicacion, "medicaciones"), (InformeMedico, "informes"),
-        (Videoconsulta, "videoconsultas"), (Mensaje, "mensajes"), (Usuario, "usuarios"),
+        (Videoconsulta, "videoconsultas"), (Mensaje, "mensajes"), (CorreoEntrante, "correos del buzón"), (Usuario, "usuarios"),
     ]:
         total = db.query(modelo).count()
         print(f"{nombre}: {total} filas")

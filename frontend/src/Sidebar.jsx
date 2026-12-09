@@ -1,6 +1,7 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { useEffect, useRef } from "react";
-import { LayoutGrid, Users, Calendar, MessageSquare, CreditCard, BarChart3, Settings, Bot, ShieldCheck, Menu, Video } from "lucide-react";
+import { LayoutGrid, Users, Calendar, Inbox, MessageSquare, CreditCard, BarChart3, Settings, Bot, ShieldCheck, Menu, Video } from "lucide-react";
+import { useBuzonResumen } from "./useBuzon";
 import { useUsuario } from "./usuarioContext";
 import { useLocale } from "./localeContext";
 import { Brand } from "./Ui";
@@ -9,6 +10,7 @@ const managementLinks = [
   { to: "/", key: "home", icon: LayoutGrid },
   { to: "/pacientes", key: "patients", icon: Users },
   { to: "/citas", key: "calendar", icon: Calendar },
+  { to: "/buzon", key: "inbox", icon: Inbox, badge: "inbox" },
   { to: "/videoconsultas", key: "videoCalls", icon: Video },
   { to: "/mensajes", key: "messages", icon: MessageSquare },
   { to: "/asistente", key: "assistant", icon: Bot },
@@ -21,13 +23,18 @@ const adminLinks = [
 ];
 
 function NavigationLinks({ links, onNavigate }) {
-  const { t } = useLocale();
-  return links.map(({ to, key, icon: Icon }) => (
-    <NavLink key={to} to={to} end={to === "/"} onClick={onNavigate}
-      className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}>
-      <Icon size={18} strokeWidth={1.8} aria-hidden="true" />{t(key)}
-    </NavLink>
-  ));
+  const { t, number } = useLocale();
+  const inbox = useBuzonResumen();
+  return links.map(({ to, key, icon: Icon, badge }) => {
+    const count = badge === "inbox" ? inbox?.sin_leer : 0;
+    return (
+      <NavLink key={to} to={to} end={to === "/"} onClick={onNavigate}
+        className={({ isActive }) => `nav-item${isActive ? " active" : ""}`}>
+        <Icon size={18} strokeWidth={1.7} aria-hidden="true" />{t(key)}
+        {count > 0 && <span className="nav-badge" aria-label={t("unreadCount", { count: number(count) })}>{number(count)}</span>}
+      </NavLink>
+    );
+  });
 }
 
 function useVisibleLinks() {

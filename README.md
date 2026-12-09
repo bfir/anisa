@@ -75,6 +75,11 @@ Todo lo siguiente se hace **desde la interfaz, con formularios**, y también est
   El nombre de la sala es aleatorio y no contiene datos del paciente.
 - **Mensajes reales** — redacta y envía por correo (vía Resend) recordatorios o avisos en el
   idioma del paciente, con historial de envío.
+- **Buzón** — los correos que escriben pacientes o personas externas (solicitudes de cita, dudas
+  sobre tratamientos, facturación) llegan a una bandeja con carpetas. Cada correo se vincula a la
+  ficha cuyo email coincide con el remitente y se clasifica al recibirlo. El asistente puede
+  traducirlo, resumirlo, proponer el siguiente paso y redactar un borrador de respuesta en el
+  idioma del remitente; nada se crea ni se envía sin que una persona lo haga (ver «Buzón» más abajo).
 - **Facturación** — listado de facturas y fianzas de todo el departamento, con filtros por estado.
 - **Validación y errores claros** — todos los datos se validan con Pydantic en el backend; la
   interfaz marca el campo concreto que falla y traduce los errores de negocio (solape de agenda,
@@ -159,8 +164,10 @@ EMAIL_DEMO_DESTINO=tu_email_de_pruebas
 ADMIN_PASSWORD=una_contraseña_segura
 ```
 
-Opcional en `.env`: `ADMINISTRATIVO_PASSWORD` (contraseña del usuario `administrativo`) y
-`JITSI_BASE_URL` (servidor de videoconsultas; por defecto `https://meet.jit.si`).
+Opcional en `.env`: `ADMINISTRATIVO_PASSWORD` (contraseña del usuario `administrativo`),
+`JITSI_BASE_URL` (servidor de videoconsultas; por defecto `https://meet.jit.si`) y
+`BUZON_WEBHOOK_SECRET` (secreto compartido con el proveedor de correo entrante; sin él, la entrada
+del buzón está desactivada).
 
 Prepara la base de datos:
 ```powershell
@@ -313,6 +320,36 @@ estados de fianzas y facturas, resúmenes, videoconsultas, auditoría) y el fluj
 del asistente. Los tests de evaluación del RAG (`test_rag_eval.py`,
 `test_comparacion_recuperacion.py`) sí llaman a Cohere, Groq y la base de datos real.
 
+## Buzón (correo entrante)
+
+Los correos externos entran por un webhook: `POST /buzon/entrante`, con el secreto
+`BUZON_WEBHOOK_SECRET` en la cabecera `X-Buzon-Secret`. Acepta el JSON de correo entrante de
+Postmark (`From`, `Subject`, `TextBody`, `MessageID`…) o un formato propio
+(`remitente_email`, `remitente_nombre`, `asunto`, `cuerpo`, `mensaje_id`). Un mismo `Message-ID`
+no se guarda dos veces, así que los reintentos del proveedor no duplican correos.
+
+Para activarlo en producción:
+
+1. Aplica la migración: `alembic upgrade head` (crea la tabla `correos_entrantes`).
+2. Define `BUZON_WEBHOOK_SECRET` en el servidor de la API.
+3. Crea una dirección en el dominio de la clínica (p. ej. `pacientes@…`) en un proveedor de correo
+   entrante y apunta su webhook a `https://<api>/buzon/entrante` con esa cabecera. Con Postmark se
+   hace desde *Inbound* (cambiando los registros MX del dominio); otros proveedores sirven si se
+   adapta el formato en `api/buzon.py` (`normalizar_entrada`).
+4. Opcional, para la demo: `python -m scripts.sembrar_buzon` añade cuatro correos de ejemplo sin
+   tocar el resto de datos.
+
+Al recibir un correo, Anisa lo vincula a la ficha con el mismo email, detecta el árabe por su
+alfabeto y lo clasifica con palabras clave en los cuatro idiomas (sin LLM, para que la entrada no
+dependa de un servicio externo). «Analizar con el asistente» pide al LLM traducción, resumen,
+propuesta y borrador; el correo se trata como datos de un tercero y el prompt ignora cualquier
+instrucción que contenga. Las respuestas, como el resto de mensajes de la demo, se envían al buzón
+de pruebas (`EMAIL_DEMO_DESTINO`) y quedan en el historial de la ficha. Cada cambio (leído,
+archivado, vinculado, analizado, respondido) se registra en la auditoría.
+
+Antes de usarlo con correos reales de pacientes hay que decidir el plazo de conservación, cifrar
+la base de datos y revisar quién puede leer el buzón: son datos de salud.
+
 ## Limitaciones conocidas
 
 Este es un proyecto de portfolio en construcción activa. Con honestidad sobre lo que falta:
@@ -355,6 +392,7 @@ Este es un proyecto de portfolio en construcción activa. Con honestidad sobre l
 - [x] Calendario (mes, semana, día) con arrastrar y soltar
 - [x] Asistente que prepara acciones reales de escritura, siempre con aprobación humana
 - [x] Interfaz en español, inglés, árabe (RTL) y francés
+- [x] Buzón de correo entrante con triaje del asistente
 - [ ] Integración continua (CI)
 - [ ] Canal de WhatsApp (pendiente de decidir proveedor y coste)
 

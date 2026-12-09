@@ -8,6 +8,7 @@ import { Brand, Notice, PageHeading } from "./Ui";
 import Inicio from "./Inicio";
 import Asistente from "./Asistente";
 import Mensajes from "./Mensajes";
+import Buzon from "./Buzon";
 import Pacientes from "./Pacientes";
 import PacienteFicha from "./PacienteFicha";
 import Calendario from "./Calendario";
@@ -103,6 +104,7 @@ function App() {
         <Route path="/calendario" element={<Navigate to="/citas" replace />} />
         <Route path="/videoconsultas" element={<Videoconsultas />} />
         <Route path="/videoconsultas/:id" element={<VideoSala />} />
+        <Route path="/buzon" element={<Buzon />} />
         <Route path="/mensajes" element={<Mensajes />} />
         <Route path="/asistente" element={<Asistente />} />
         <Route path="/facturacion" element={<Facturacion />} />
