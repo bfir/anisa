@@ -21,3 +21,9 @@ export function nextHourInput() {
   d.setHours(d.getHours() + 1, 0, 0, 0);
   return toInputDateTime(toApiDateTime(d));
 }
+
+/** Hora propuesta para una cita nueva el día `key` (AAAA-MM-DD): las 9:00 si aún no han pasado; si no, la próxima hora en punto. */
+export function defaultSlotInput(key) {
+  const nine = `${key}T09:00`;
+  return new Date(nine) > new Date() ? nine : nextHourInput();
+}
