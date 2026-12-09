@@ -2,16 +2,16 @@ import { useLocale } from "./localeContext";
 import { useResource } from "./useResource";
 import { EmptyState, PageHeading, ResourceState } from "./Ui";
 
-export default function Informes() {
+export default function Estadisticas() {
   const { t, currency, number } = useLocale();
-  const resource = useResource(["/citas/proximas?dias=90", "/pagos/pendientes"]);
+  const resource = useResource(["/citas/proximas?dias=90", "/facturas?estado=pendiente"]);
   if (resource.loading || resource.error) return <ResourceState resource={resource} />;
   const [appointments, payments] = resource.data;
   const specialties = appointments.reduce((result, item) => ({ ...result, [item.especialidad]: (result[item.especialidad] ?? 0) + 1 }), {});
-  const total = payments.reduce((sum, item) => sum + item.importe, 0);
+  const total = payments.reduce((sum, item) => sum + item.total, 0);
   return (
     <>
-      <PageHeading title={t("reports")} description={t("reportIntro")} />
+      <PageHeading title={t("statistics")} description={t("statsIntro")} />
       <section className="metric-strip">
         <div className="metric"><p className="metric-label">{t("appointments")}</p><p className="metric-value">{number(appointments.length)}</p></div>
         <div className="metric"><p className="metric-label">{t("outstanding")}</p><p className="metric-value">{number(payments.length)}</p></div>

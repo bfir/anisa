@@ -4,9 +4,10 @@
 > Internacional de un hospital.
 
 Anisa **no es una app para pacientes**: es una herramienta de trabajo para el personal
-administrativo que gestiona pacientes internacionales. Les ayuda a resolver, en lenguaje
-natural, tareas hoy manuales y repetitivas: localizar a un paciente, consultar sus citas,
-detectar pagos pendientes y preparar y enviar recordatorios en el idioma de cada paciente.
+administrativo que gestiona pacientes internacionales. Desde la interfaz se lleva el día a día
+completo (fichas de pacientes, agenda, consultas, medicación, informes, fianzas, facturas y
+videoconsultas), y un asistente en lenguaje natural puede preparar esas mismas acciones para que
+una persona las apruebe.
 
 **Estado:** demo funcional, desplegada · **Datos 100 % sintéticos** — ningún dato real de pacientes.
 
@@ -20,9 +21,17 @@ detectar pagos pendientes y preparar y enviar recordatorios en el idioma de cada
 
 Credenciales de prueba: `coordinador@anisa.dev` / `coord123`.
 
-El rol `coordinador` puede usar el asistente, enviar mensajes y modificar citas. El rol
-`admin` (que además accede al registro de auditoría) no tiene credenciales públicas: su
-contraseña se define con la variable de entorno `ADMIN_PASSWORD` al generar los datos.
+### Roles
+
+| Rol | Consultar | Crear y modificar datos, enviar mensajes, aprobar acciones del asistente | Leer la auditoría |
+|---|---|---|---|
+| `administrativo` (personal administrativo) | ✅ | ✅ | — |
+| `coordinador` | ✅ | ✅ | — |
+| `admin` | ✅ | ✅ | ✅ |
+
+Cualquier otro rol solo puede consultar. `admin` y `administrativo` no tienen credenciales
+públicas: sus contraseñas se definen con `ADMIN_PASSWORD` y `ADMINISTRATIVO_PASSWORD` al generar
+los datos (si no están definidas, el script genera una aleatoria y la muestra una vez).
 
 ---
 
@@ -38,17 +47,44 @@ Todo repartido entre varias herramientas y hojas de cálculo, y con tiempos de r
 
 ## Qué hace Anisa
 
-- **Panel del equipo** (React) — inicio con la agenda del día, pacientes, citas, pagos,
-  mensajes e informes en vivo.
-- **Búsqueda de pacientes** por nombre, y ficha con sus citas y mensajes.
-- **Gestión de citas** — reprogramar o cancelar, desde la interfaz o por API.
-- **Pagos pendientes** — qué pacientes tienen importes sin abonar.
+Todo lo siguiente se hace **desde la interfaz, con formularios**, y también está disponible por API:
+
+- **Pacientes** — alta, edición, listado con búsqueda (nombre, email o pasaporte, sin importar
+  tildes), ficha completa y baja lógica (la baja cancela sus citas activas y conserva el historial;
+  se puede reactivar).
+- **Ficha del paciente** con pestañas: datos, citas, consultas, medicación, informes, fianzas,
+  facturas, videoconsultas y mensajes.
+- **Agenda (calendario)** — vistas de mes, semana y día con las citas del departamento; crear una
+  cita pulsando un hueco, moverla arrastrándola, editarla, confirmarla o cancelarla; filtros por
+  especialista y estado (pendiente, confirmada, cancelada, completada); al pulsar una cita se ven
+  los datos del paciente y el detalle. La API rechaza citas en el pasado y solapes en la agenda de
+  un mismo especialista.
+- **Consultas** — registrar (paciente, fecha, motivo, especialista, notas y cita vinculada
+  opcional), editar y ver el historial en la ficha.
+- **Fianzas** — registrar (importe, fecha, estado), marcar como pagada o devuelta (solo se puede
+  devolver lo pagado) y editar.
+- **Facturas** — crear con varios conceptos (cantidad × precio), marcar como pagada o pendiente,
+  editar mientras está pendiente, y verla en formato de factura imprimible. Numeración
+  `F-AAAA-NNNNN`.
+- **Informes médicos** — registrar el texto del informe y **resumirlo con el LLM**. El resumen se
+  guarda junto al informe y tiene en cuenta la medicación activa (señala, sin recomendar nada, si
+  el informe menciona fármacos no registrados o al revés). Editar el texto invalida el resumen.
+- **Medicación** — por paciente (nombre, dosis, frecuencia, vía, fechas); se puede suspender.
+- **Videoconsultas** — vinculadas a un paciente y a una cita, con una sala de
+  [Jitsi Meet](https://meet.jit.si) (gratuita) embebida en la página y un enlace para compartir.
+  El nombre de la sala es aleatorio y no contiene datos del paciente.
 - **Mensajes reales** — redacta y envía por correo (vía Resend) recordatorios o avisos en el
   idioma del paciente, con historial de envío.
-- **Un asistente conversacional** (Groq + *tool calling*) que hace todo lo anterior a partir de
-  una pregunta en lenguaje natural, mostrando qué herramientas usó.
-- **Auditoría persistida** — cada pregunta al asistente, quién la hizo, qué herramientas
-  ejecutó y qué respondió queda guardado en base de datos, no solo en la respuesta HTTP.
+- **Facturación** — listado de facturas y fianzas de todo el departamento, con filtros por estado.
+- **Validación y errores claros** — todos los datos se validan con Pydantic en el backend; la
+  interfaz marca el campo concreto que falla y traduce los errores de negocio (solape de agenda,
+  paciente de baja…).
+- **Un asistente conversacional** (Groq + *tool calling*) que consulta datos y **prepara acciones
+  reales** (ver [Asistente con aprobación humana](#asistente-con-aprobación-humana)).
+- **Auditoría persistida** — cada acción de escritura hecha desde la interfaz (quién, qué datos,
+  qué resultado) y cada pregunta y propuesta del asistente (herramienta, datos, resultado y quién
+  la aprobó o descartó) queda en la tabla `auditoria`.
+- **Interfaz en cuatro idiomas** — español, inglés, árabe (de derecha a izquierda) y francés.
 - **Login con JWT** — cada usuario del equipo inicia sesión y todas las rutas de la API
   requieren su token.
 - **Consulta de documentación de aseguradoras (RAG)** — el asistente puede buscar en políticas
@@ -61,25 +97,30 @@ Todo repartido entre varias herramientas y hojas de cálculo, y con tiempos de r
 ## Cómo funciona
 
 ```
-React (Vercel)  ──HTTP + JWT──▶  FastAPI (api/main.py)  ──▶  Postgres (Supabase)
-                                        │                           ▲
-                                        ▼                           │ pgvector
-                                Asistente (api/agente.py) ──▶ Groq (LLM, tool calling)
-                                        │                           │
-                                        ▼                           │
-                                Resend (correo real) + tabla auditoria
+React (Vercel)  ──HTTP + JWT──▶  FastAPI (api/main.py + api/rutas_gestion.py)
                                         │
-                                        ▼
-                                consultar_documentacion ──▶ Cohere (embeddings) ──▶ documento_chunks
+                     formularios ───────┤                    ┌──▶ Postgres (Supabase)
+                                        ▼                    │      (+ pgvector)
+                           api/gestion.py (lógica de negocio) ┤
+                                        ▲                    └──▶ tabla auditoria
+     acción aprobada (api/aprobaciones.py)
+                                        ▲
+                Asistente (api/agente.py) ──▶ Groq (LLM, tool calling)
+                                        │
+                                        ├──▶ consultar_documentacion ──▶ Cohere (embeddings)
+                                        └──▶ Resend (correo real, solo mensajes)
 
 Cliente MCP (Claude Desktop, Inspector...) ──stdio──▶ mcp_server.py ──▶ misma Postgres (solo lectura)
 ```
 
+Los formularios y el asistente comparten **una sola capa de lógica** (`api/gestion.py`) y los
+mismos esquemas de validación (`api/esquemas.py`): una cita creada desde el calendario y una cita
+creada por el asistente pasan exactamente por las mismas comprobaciones.
+
 El asistente es un **agente**: un modelo de lenguaje (vía Groq) interpreta la petición del
-usuario y decide qué herramientas ejecutar (buscar en la base de datos, consultar citas,
-redactar y enviar un mensaje, modificar una cita...), encadena los pasos necesarios y
-devuelve el resultado. El bucle tiene un límite de pasos y captura errores de cada
-herramienta para no romper la petición si algo falla a mitad de camino.
+usuario y decide qué herramientas ejecutar, encadena los pasos necesarios y devuelve el
+resultado. El bucle tiene un límite de 8 pasos y captura errores de cada herramienta para no
+romper la petición si algo falla a mitad de camino.
 
 ## Stack
 
@@ -118,12 +159,20 @@ EMAIL_DEMO_DESTINO=tu_email_de_pruebas
 ADMIN_PASSWORD=una_contraseña_segura
 ```
 
-Aplica las migraciones (crea/actualiza las tablas en tu base):
+Opcional en `.env`: `ADMINISTRATIVO_PASSWORD` (contraseña del usuario `administrativo`) y
+`JITSI_BASE_URL` (servidor de videoconsultas; por defecto `https://meet.jit.si`).
+
+Prepara la base de datos:
 ```powershell
+# Base de datos que YA tiene las tablas de Anisa: aplica las migraciones pendientes
 alembic upgrade head
+
+# Base de datos VACÍA (p. ej. un proyecto nuevo de Supabase): crea todo y marca Alembic al día
+python -m scripts.inicializar_bd
 ```
 
-Genera los datos sintéticos (pacientes, citas, pagos, usuarios demo). Los scripts de
+Genera los datos sintéticos (pacientes, citas, consultas, facturas, fianzas, medicación,
+informes, videoconsultas y usuarios demo). **Borra los datos existentes.** Los scripts de
 `scripts/` (y los tests) necesitan además las dependencias de desarrollo:
 ```powershell
 pip install -r requirements-dev.txt
@@ -251,17 +300,41 @@ tiene autenticación — cualquiera que lo ejecute en su máquina puede llamarlo
 todo son datos sintéticos, pero en un sistema real habría que añadir verificación de token, como
 ya tiene el resto de la API.
 
+## Tests
+
+```powershell
+pytest tests/test_gestion.py tests/test_aprobaciones.py tests/test_agente_idioma.py
+```
+
+Usan SQLite en memoria y sustituyen el LLM y el correo por funciones de prueba, así que no
+necesitan servicios externos (`tests/conftest.py` pone variables de entorno de prueba si no hay
+`.env`). Cubren los endpoints de gestión (validación, permisos por rol, solapes de agenda,
+estados de fianzas y facturas, resúmenes, videoconsultas, auditoría) y el flujo de aprobación
+del asistente. Los tests de evaluación del RAG (`test_rag_eval.py`,
+`test_comparacion_recuperacion.py`) sí llaman a Cohere, Groq y la base de datos real.
+
 ## Limitaciones conocidas
 
 Este es un proyecto de portfolio en construcción activa. Con honestidad sobre lo que falta:
 
-- **Sin aprobación humana antes de las acciones del asistente.** Hoy, si el modelo decide
-  enviar un mensaje o modificar una cita, lo ejecuta directamente — no hay un paso de
-  "Aprobar / Descartar" antes de que surta efecto. Es la limitación más importante y la
-  siguiente en la hoja de ruta.
-- **Sin CI** (sí hay tests con pytest, pero no se ejecutan automáticamente en cada cambio todavía).
-- Dos cifras del Inicio (pacientes activos, ingresos del mes) son datos de ejemplo — están
-  marcadas como tal en la interfaz — porque la API aún no calcula esas métricas.
+- **Sin CI** (hay tests con pytest, pero no se ejecutan automáticamente en cada cambio todavía).
+- **Videoconsultas con el servicio público de Jitsi:** embebida en la página, `meet.jit.si` corta
+  las llamadas a los 5 minutos y pide que la primera persona inicie sesión; para una consulta real
+  hay que abrir la sala en otra pestaña (la interfaz lo indica). Una consulta médica real
+  necesitaría un servidor de vídeo propio o contratado.
+- **Una propuesta del asistente por petición:** en cuanto el asistente prepara una acción, la
+  conversación se detiene para que el operador la revise. Lo que dependa de esa acción (p. ej.
+  dar de alta a un paciente y después agendarle una cita) requiere una segunda petición.
+- **Sin WhatsApp:** el asistente solo está disponible dentro de la aplicación. Conectar WhatsApp
+  requiere una cuenta de Meta Business o de un proveedor como Twilio y tiene coste por mensaje.
+- **Decisión deliberada:** los mensajes que el asistente propone y una persona aprueba se envían
+  por correo real, igual que los manuales, para que el flujo sea completo. En esta demo el destino
+  es siempre el buzón de pruebas configurado (`EMAIL_DEMO_DESTINO`), nunca el email del paciente.
+- La búsqueda de pacientes filtra en Python para ignorar tildes; es suficiente para el volumen de
+  un departamento, no para millones de registros.
+- Importes guardados como `Float`; un sistema contable real usaría decimales exactos.
+- La tabla antigua `pagos` se conserva solo como histórico: la migración de facturación copió sus
+  filas a `facturas` y la aplicación ya no la usa.
 - El servidor MCP no tiene autenticación (ver más arriba).
 
 ## Hoja de ruta
@@ -277,15 +350,37 @@ Este es un proyecto de portfolio en construcción activa. Con honestidad sobre l
 - [x] Servidor MCP de solo lectura (documentación + auditoría)
 - [x] Tests automatizados (pytest)
 - [x] Aprobación humana ("Aprobar / Descartar") antes de que el asistente ejecute una acción
+- [x] Gestión completa desde la interfaz: pacientes, consultas, fianzas, facturas, informes,
+      medicación y videoconsultas
+- [x] Calendario (mes, semana, día) con arrastrar y soltar
+- [x] Asistente que prepara acciones reales de escritura, siempre con aprobación humana
+- [x] Interfaz en español, inglés, árabe (RTL) y francés
 - [ ] Integración continua (CI)
-- [ ] Métricas reales de pacientes activos e ingresos
+- [ ] Canal de WhatsApp (pendiente de decidir proveedor y coste)
 
-## Aprobación de acciones del asistente
+## Asistente con aprobación humana
 
-El asistente prepara propuestas para enviar mensajes o modificar citas. No ejecuta estas
-acciones durante una pregunta: el operador revisa el paciente, texto o cita y pulsa
-«Aprobar y ejecutar» o «Descartar». Las propuestas se conservan en auditoría, pertenecen
-al usuario que las solicita y caducan a los 15 minutos.
+El asistente consulta directamente (búsqueda de pacientes, ficha con medicación, agenda,
+facturas pendientes, especialistas, documentación de aseguradoras) y **prepara** acciones de
+escritura, que solo se ejecutan si el operador pulsa «Aprobar y ejecutar»:
+
+| Herramienta | Qué propone |
+|---|---|
+| `crear_paciente`, `actualizar_paciente` | Alta o corrección de datos de un paciente |
+| `crear_cita`, `modificar_cita` | Agendar, mover, confirmar o cancelar una cita |
+| `registrar_consulta` | Registrar una consulta realizada |
+| `crear_factura`, `marcar_factura` | Crear una factura o marcarla como pagada/pendiente |
+| `registrar_fianza` | Registrar una fianza |
+| `registrar_informe`, `resumir_informe` | Guardar un informe o generar y guardar su resumen |
+| `registrar_medicacion` | Añadir medicación a la ficha |
+| `crear_videoconsulta` | Crear la sala de vídeo de una cita |
+| `enviar_mensaje` | Enviar un mensaje en el idioma del paciente |
+
+Los parámetros de cada herramienta se generan a partir de los mismos esquemas Pydantic que
+validan los formularios. Al proponer, los argumentos se validan y la propuesta muestra el
+paciente y los datos; al aprobar, la acción se ejecuta con la misma lógica que la interfaz, y en
+auditoría quedan la herramienta, los datos, el resultado y quién aprobó. «Descartar» la cancela
+sin ejecutar nada. Las propuestas pertenecen al usuario que las solicita y caducan a los 15 minutos.
 
 La aprobación reserva la propuesta antes de ejecutar para impedir reenvíos por doble clic
 o repetición de la petición. Una propuesta en curso cuyo resultado no se haya confirmado

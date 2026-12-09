@@ -22,6 +22,9 @@ export function useResource(paths) {
   const pending = state.requestKey !== requestKey;
   return {
     data: pending ? null : state.data,
+    // Los datos de la petición anterior (aunque fuera con otros parámetros), para seguir
+    // mostrándolos mientras se recarga en vez de vaciar la pantalla.
+    previous: state.data,
     loading: pending,
     error: pending ? null : state.error,
     reload: () => setAttempt((value) => value + 1),

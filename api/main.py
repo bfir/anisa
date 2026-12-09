@@ -7,12 +7,14 @@ from sqlalchemy.orm import Session
 from api import db as db_module
 from api import agente
 from api import aprobaciones
+from api import gestion
 from api.database import get_db
+from api.esquemas import CitaOut, PacienteOut
 from api.modelos import (
-    Paciente, Cita, Pago, MensajeNuevo, Mensaje,
-    PreguntaAgente, RespuestaAgente, CitaActualizar, RegistroAuditoria,
+    MensajeNuevo, Mensaje, PreguntaAgente, RespuestaAgente, RegistroAuditoria,
     AccionPropuesta, DecisionAccion,
 )
+from api.rutas_gestion import router as router_gestion
 
 from fastapi.security import OAuth2PasswordRequestForm
 
@@ -38,27 +40,22 @@ def raiz():
     return {"servicio": "Anisa API", "estado": "ok"}
 
 
-@app.get("/pacientes/buscar", response_model=list[Paciente])
+@app.get("/pacientes/buscar", response_model=list[PacienteOut])
 def buscar_pacientes(nombre: str, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     return db_module.buscar_pacientes(db, nombre)
 
 
-@app.get("/pacientes/{paciente_id}/citas", response_model=list[Cita])
+@app.get("/pacientes/{paciente_id}/citas", response_model=list[CitaOut])
 def citas_de_paciente(paciente_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     paciente = db_module.obtener_paciente(db, paciente_id)
     if paciente is None:
         raise HTTPException(status_code=404, detail="Paciente no encontrado")
-    return db_module.citas_de_paciente(db, paciente_id)
+    return gestion.listar_citas(db, paciente_id=paciente_id)
 
 
-@app.get("/citas/proximas", response_model=list[Cita])
+@app.get("/citas/proximas", response_model=list[CitaOut])
 def citas_proximas(dias: int = 7, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    return db_module.citas_proximas(db, dias)
-
-
-@app.get("/pagos/pendientes", response_model=list[Pago])
-def pagos_pendientes(db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
-    return db_module.pagos_pendientes(db)
+    return gestion.citas_proximas(db, dias)
 
 
 @app.post("/mensajes", response_model=Mensaje)
@@ -128,7 +125,7 @@ def historial_auditoria(db: Session = Depends(get_db), usuario: Usuario = Depend
 
 
 
-@app.get("/pacientes/{paciente_id}", response_model=Paciente)
+@app.get("/pacientes/{paciente_id}", response_model=PacienteOut)
 def obtener_paciente(paciente_id: int, db: Session = Depends(get_db), usuario: Usuario = Depends(get_current_user)):
     paciente = db_module.obtener_paciente(db, paciente_id)
     if paciente is None:
@@ -143,13 +140,12 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     token = create_access_token(usuario.email)
     return {"access_token": token, "token_type": "bearer"}
 
-@app.patch("/citas/{cita_id}", response_model=Cita)
-def actualizar_cita(cita_id: int, cambio: CitaActualizar, db: Session = Depends(get_db), usuario: Usuario = Depends(puede_actuar)):
-    cita = db_module.actualizar_cita(db, cita_id, cambio.accion, cambio.nueva_fecha)
-    if cita is None:
-        raise HTTPException(status_code=404, detail="Cita no encontrada")
-    return cita
-
 @app.get("/auth/me", response_model=UsuarioOut)
 def usuario_actual(usuario: Usuario = Depends(get_current_user)):
     return usuario
+
+
+# Gestión diaria: pacientes, citas, consultas, fianzas, facturas, informes, medicación y
+# videoconsultas. Se incluye al final para que las rutas fijas de arriba (/citas/proximas,
+# /pacientes/buscar) tengan prioridad sobre las que llevan parámetros.
+app.include_router(router_gestion)

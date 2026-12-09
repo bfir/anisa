@@ -9,9 +9,13 @@ import Inicio from "./Inicio";
 import Asistente from "./Asistente";
 import Mensajes from "./Mensajes";
 import Pacientes from "./Pacientes";
-import Citas from "./Citas";
-import Pagos from "./Pagos";
-import Informes from "./Informes";
+import PacienteFicha from "./PacienteFicha";
+import Calendario from "./Calendario";
+import Facturacion from "./Facturacion";
+import FacturaDetalle from "./FacturaDetalle";
+import Videoconsultas from "./Videoconsultas";
+import VideoSala from "./VideoSala";
+import Estadisticas from "./Estadisticas";
 import Ajustes from "./Ajustes";
 import Auditoria from "./Auditoria";
 import Layout from "./Layout";
@@ -94,11 +98,15 @@ function App() {
       <Routes>
         <Route path="/" element={<Inicio />} />
         <Route path="/pacientes" element={<Pacientes />} />
-        <Route path="/citas" element={<Citas />} />
+        <Route path="/pacientes/:id" element={<PacienteFicha />} />
+        <Route path="/citas" element={<Calendario />} />
+        <Route path="/videoconsultas" element={<Videoconsultas />} />
+        <Route path="/videoconsultas/:id" element={<VideoSala />} />
         <Route path="/mensajes" element={<Mensajes />} />
         <Route path="/asistente" element={<Asistente />} />
-        <Route path="/pagos" element={<Pagos />} />
-        <Route path="/informes" element={<Informes />} />
+        <Route path="/facturacion" element={<Facturacion />} />
+        <Route path="/facturas/:id" element={<FacturaDetalle />} />
+        <Route path="/estadisticas" element={<Estadisticas />} />
         <Route path="/auditoria" element={<Auditoria />} />
         <Route path="/ajustes" element={<Ajustes />} />
         <Route path="*" element={<><PageHeading title={t("notFound")} /><Link className="button button-primary" to="/">{t("goHome")}</Link></>} />

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from api.models_orm import Auditoria, Cita, Mensaje, Pago, Paciente, Usuario
+from api.models_orm import Auditoria, Mensaje, Paciente, Usuario
 
 from api.correo import enviar_correo
 
@@ -14,22 +14,7 @@ def _paciente_a_dict(p):
         "id": p.id, "nombre": p.nombre, "pais": p.pais, "idioma": p.idioma,
         "pasaporte": p.pasaporte, "telefono": p.telefono, "email": p.email,
         "aseguradora": p.aseguradora, "fecha_nacimiento": p.fecha_nacimiento,
-    }
-
-
-def _cita_a_dict(c):
-    return {
-        "id": c.id, "paciente_id": c.paciente_id, "fecha": c.fecha,
-        "especialidad": c.especialidad, "medico": c.medico, "estado": c.estado,
-        "paciente_nombre": c.paciente.nombre if c.paciente else None,
-    }
-
-
-def _pago_a_dict(p):
-    return {
-        "id": p.id, "paciente_id": p.paciente_id, "concepto": p.concepto,
-        "importe": p.importe, "estado": p.estado, "fecha_emision": p.fecha_emision,
-        "paciente_nombre": p.paciente.nombre if p.paciente else None,
+        "notas": p.notas, "activo": p.activo is not False, "fecha_baja": p.fecha_baja,
     }
 
 
@@ -42,52 +27,13 @@ def _mensaje_a_dict(m):
 
 
 def buscar_pacientes(db, nombre):
-    pacientes = (
-        db.query(Paciente)
-        .filter(Paciente.nombre.ilike(f"%{nombre}%"))
-        .order_by(Paciente.nombre)
-        .all()
-    )
-    return [_paciente_a_dict(p) for p in pacientes]
+    from api.gestion import listar_pacientes  # misma búsqueda (sin tildes) que la página de pacientes
+    return listar_pacientes(db, nombre, limite=50)
 
 
 def obtener_paciente(db, paciente_id):
     paciente = db.query(Paciente).filter(Paciente.id == paciente_id).first()
     return _paciente_a_dict(paciente) if paciente else None
-
-
-def citas_de_paciente(db, paciente_id):
-    citas = (
-        db.query(Cita)
-        .filter(Cita.paciente_id == paciente_id)
-        .order_by(Cita.fecha)
-        .all()
-    )
-    return [_cita_a_dict(c) for c in citas]
-
-
-def citas_proximas(db, dias):
-    ahora = datetime.now().strftime("%Y-%m-%d %H:%M")
-    limite = (datetime.now() + timedelta(days=dias)).strftime("%Y-%m-%d %H:%M")
-    citas = (
-        db.query(Cita)
-        .filter(Cita.estado == "programada")
-        .filter(Cita.fecha >= ahora)
-        .filter(Cita.fecha <= limite)
-        .order_by(Cita.fecha)
-        .all()
-    )
-    return [_cita_a_dict(c) for c in citas]
-
-
-def pagos_pendientes(db):
-    pagos = (
-        db.query(Pago)
-        .filter(Pago.estado == "pendiente")
-        .order_by(Pago.importe.desc())
-        .all()
-    )
-    return [_pago_a_dict(p) for p in pagos]
 
 
 def registrar_mensaje(db, paciente_id, tipo, idioma, texto):
@@ -130,11 +76,13 @@ def _auditoria_a_dict(a):
         "respuesta": a.respuesta,
         "pasos": a.pasos,
         "creado_en": a.creado_en,
+        "origen": a.origen,
     }
 
 
 def registrar_auditoria(db, usuario_id, pregunta, respuesta, pasos):
     registro = Auditoria(
+        origen="asistente",
         usuario_id=usuario_id,
         pregunta=pregunta,
         respuesta=respuesta,
@@ -166,16 +114,3 @@ def buscar_auditoria(db, filtro, limite=20):
 
 def obtener_usuario_por_email(db, email):
     return db.query(Usuario).filter(Usuario.email == email).first()
-
-def actualizar_cita(db, cita_id, accion, nueva_fecha=None):
-    cita = db.query(Cita).filter(Cita.id == cita_id).first()
-    if cita is None:
-        return None
-    if accion == "cancelar":
-        cita.estado= "cancelada"
-    elif accion == "reprogramar":
-        cita.estado= "programada"
-        if nueva_fecha:
-            cita.fecha = nueva_fecha
-    db.commit()
-    return _cita_a_dict(cita)

@@ -1,151 +1,197 @@
 import json
-import os
+from datetime import date
 
-from dotenv import load_dotenv
-from groq import Groq
-
-from api import db as db_module
-from api import rag
 from api import aprobaciones
+from api import gestion
+from api import rag
+from api.esquemas import ESTADOS_CITA_ACTIVOS
+from api.llm import MODELO, cliente  # noqa: F401  (los tests sustituyen cliente.chat.completions.create)
 
-load_dotenv()
+MAX_PASOS = 8  # evita bucles infinitos si el modelo no deja de pedir herramientas
 
-cliente = Groq(api_key=os.environ["GROQ_API_KEY"])
-MODELO= "openai/gpt-oss-120b"
 
-def construir_herramientas(db, usuario_id=None, pregunta="", idioma="es"):
+# ---------- Herramientas de lectura (se ejecutan directamente) ----------
+
+def _ficha_para_agente(db, paciente_id):
+    """La ficha completa, recortada a lo útil para responder (sin textos larguísimos)."""
+    ficha = gestion.ficha_paciente(db, paciente_id)
+    hoy = date.today().isoformat()
     return {
-        "buscar_pacientes": lambda nombre: db_module.buscar_pacientes(db, nombre),
-        "citas_proximas": lambda dias=7, **_: db_module.citas_proximas(db, dias),
-        "pagos_pendientes": lambda **_: db_module.pagos_pendientes(db),
-        "enviar_mensaje": lambda **argumentos: aprobaciones.proponer(
-            db, usuario_id, pregunta, idioma, "enviar_mensaje", argumentos
-        ),
-        "modificar_cita": lambda **argumentos: aprobaciones.proponer(
-            db, usuario_id, pregunta, idioma, "modificar_cita", argumentos
-        ),
-        "consultar_documentacion": lambda pregunta: rag.buscar_contexto(db, pregunta),
+        "paciente": ficha["paciente"],
+        "medicacion_activa": [m for m in ficha["medicacion"] if m["activa"]],
+        "medicacion_anterior": [m for m in ficha["medicacion"] if not m["activa"]][:5],
+        "proximas_citas": [c for c in ficha["citas"] if c["fecha"] >= hoy and c["estado"] in ESTADOS_CITA_ACTIVOS],
+        "citas_anteriores": [c for c in ficha["citas"] if c["fecha"] < hoy][:5],
+        "consultas_recientes": ficha["consultas"][:5],
+        "informes": [
+            {**{k: i[k] for k in ("id", "titulo", "tipo", "fecha", "resumen")}, "extracto": i["contenido"][:600]}
+            for i in ficha["informes"][:5]
+        ],
+        "facturas_pendientes": [f for f in ficha["facturas"] if f["estado"] == "pendiente"],
+        "fianzas": ficha["fianzas"],
+        "videoconsultas_programadas": [v for v in ficha["videoconsultas"] if v["estado"] == "programada"],
     }
 
 
-DEFINICIONES_HERRAMIENTAS = [
-    {
+def _compacto(valor):
+    """Quita los campos vacíos (None, "", []) del resultado antes de enviarlo al modelo: con el
+    límite de tokens por minuto de Groq, cada campo cuenta."""
+    if isinstance(valor, dict):
+        return {k: _compacto(v) for k, v in valor.items() if v not in (None, "", [])}
+    if isinstance(valor, list):
+        return [_compacto(v) for v in valor]
+    return valor
+
+
+def _herramientas_lectura(db):
+    return {
+        "buscar_pacientes": lambda nombre, **_: gestion.listar_pacientes(db, nombre, limite=20),
+        "ficha_paciente": lambda paciente_id, **_: _ficha_para_agente(db, paciente_id),
+        "listar_citas": lambda desde=None, hasta=None, medico=None, estado=None, paciente_id=None, **_: gestion.listar_citas(
+            db, desde, hasta, medico, estado, paciente_id, limite=60,
+        ),
+        "citas_proximas": lambda dias=7, **_: gestion.citas_proximas(db, dias),
+        "listar_medicos": lambda **_: gestion.listar_medicos(db),
+        "facturas_pendientes": lambda **_: gestion.listar_facturas(db, estado="pendiente", limite=50),
+        "consultar_documentacion": lambda pregunta, **_: rag.buscar_contexto(db, pregunta),
+    }
+
+
+def _funcion(nombre, descripcion, propiedades=None, requeridos=()):
+    return {
         "type": "function",
         "function": {
-            "name": "buscar_pacientes",
-            "description": "Busca pacientes cuyo nombre contenga el texto dado.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "nombre": {"type": "string", "description": "Texto a buscar en el nombre"}
-                },
-                "required": ["nombre"],
-            },
+            "name": nombre,
+            "description": descripcion,
+            "parameters": {"type": "object", "properties": propiedades or {}, "required": list(requeridos)},
         },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "citas_proximas",
-            "description": "Devuelve las citas programadas en los próximos N días.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "dias": {"type": "integer", "description": "Número de días hacia adelante"}
-                },
-                "required": [],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "pagos_pendientes",
-            "description": "Devuelve todos los pagos que están pendientes de cobro.",
-            "parameters": {"type": "object", "properties": {}},
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "enviar_mensaje",
-            "description": (
-                "Prepara un mensaje en el idioma del paciente para aprobación humana. No lo envía. "
-                "Úsalo para recordatorios de cita o avisos de pago pendiente."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "paciente_id": {"type": "integer"},
-                    "tipo": {
-                        "type": "string",
-                        "enum": ["recordatorio_cita", "pago_pendiente", "informativo"],
-                    },
-                    "idioma": {"type": "string", "enum": ["es", "en", "ar", "fr"]},
-                    "texto": {
-                        "type": "string",
-                        "description": "El texto del mensaje, redactado en ese idioma",
-                    },
-                },
-                "required": ["paciente_id", "tipo", "idioma", "texto"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "modificar_cita",
-            "description": "Propone reprogramar o cancelar una cita para aprobación humana. No modifica la cita.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "cita_id": {"type": "integer"},
-                    "accion": {"type": "string", "enum": ["reprogramar", "cancelar"]},
-                    "nueva_fecha": {
-                        "type": "string",
-                        "description": "Nueva fecha y hora (YYYY-MM-DD HH:MM), solo si accion es reprogramar",
-                    },
-                },
-                "required": ["cita_id", "accion"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "consultar_documentacion",
-            "description": (
-                "Busca en la documentación de referencia del equipo (políticas de aseguradoras: "
-                "cobertura, documentación requerida, preautorización, copagos). Úsala para preguntas "
-                "sobre qué cubre o qué exige una aseguradora concreta. Devuelve fragmentos con su "
-                "documento y sección de origen, que debes citar en la respuesta."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "pregunta": {
-                        "type": "string",
-                        "description": "La pregunta o tema a buscar, en lenguaje natural",
-                    }
-                },
-                "required": ["pregunta"],
-            },
-        },
-    },
+    }
+
+
+DEFINICIONES_LECTURA = [
+    _funcion("buscar_pacientes", "Busca pacientes activos por nombre, email o pasaporte. Devuelve su id.",
+             {"nombre": {"type": "string", "description": "Texto a buscar"}}, ["nombre"]),
+    _funcion("ficha_paciente",
+             "Ficha completa de un paciente: datos, medicación activa, citas, consultas, informes "
+             "(con su resumen), facturas pendientes, fianzas y videoconsultas. Úsala antes de responder "
+             "cualquier cosa sobre un paciente concreto.",
+             {"paciente_id": {"type": "integer"}}, ["paciente_id"]),
+    _funcion("listar_citas", "Citas en un rango de fechas (máx. 60), filtrables por paciente, especialista o estado.",
+             {"paciente_id": {"type": "integer"},
+              "desde": {"type": "string", "description": "AAAA-MM-DD"},
+              "hasta": {"type": "string", "description": "AAAA-MM-DD (incluido)"},
+              "medico": {"type": "string"},
+              "estado": {"type": "string", "enum": ["pendiente", "confirmada", "cancelada", "completada"]}},
+             ["desde", "hasta"]),
+    _funcion("citas_proximas", "Citas pendientes o confirmadas de los próximos N días.",
+             {"dias": {"type": "integer", "description": "Número de días hacia adelante"}}),
+    _funcion("listar_medicos", "Lista de especialistas que aparecen en la agenda."),
+    _funcion("facturas_pendientes", "Facturas pendientes de cobro, con paciente, conceptos y total."),
+    _funcion("consultar_documentacion",
+             "Busca en la documentación de referencia del equipo (políticas de aseguradoras: cobertura, "
+             "documentación requerida, preautorización, copagos). Devuelve fragmentos con su documento y "
+             "sección de origen, que debes citar en la respuesta.",
+             {"pregunta": {"type": "string", "description": "La pregunta o tema a buscar, en lenguaje natural"}},
+             ["pregunta"]),
 ]
 
-SYSTEM_PROMPT = """Eres Anisa, la asistente del equipo de Atención al Paciente Internacional.
-Tienes herramientas para buscar pacientes, consultar citas y pagos pendientes,
-enviar mensajes, y consultar documentación de referencia sobre aseguradoras. Usa las
-herramientas cuando las necesites. Responde de forma breve y clara en {idioma_respuesta}.
-Enviar mensajes y modificar citas requieren aprobación explícita del operador.
-Estas herramientas solo preparan propuestas: nunca afirmes que ya se han ejecutado.
-Redacta los mensajes en el idioma del paciente. Si usas consultar_documentacion,
-cita siempre el documento y la sección de donde sale la información (p. ej. "según Bupa
-Global, sección Documentación requerida..."); si no encuentra nada relevante, dilo
-claramente en vez de inventar una respuesta."""
 
-MAX_PASOS = 8  # evita bucles infinitos si el modelo no deja de pedir herramientas
+# ---------- Herramientas de escritura (solo proponen; se ejecutan al aprobarlas) ----------
+
+def _simplificar(esquema, definiciones):
+    """Convierte el JSON Schema de Pydantic en uno más simple para el modelo: resuelve las
+    referencias ($ref), quita los títulos y convierte "X o null" en "X"."""
+    if isinstance(esquema, list):
+        return [_simplificar(e, definiciones) for e in esquema]
+    if not isinstance(esquema, dict):
+        return esquema
+    if "$ref" in esquema:
+        return _simplificar(definiciones[esquema["$ref"].split("/")[-1]], definiciones)
+    if "anyOf" in esquema:
+        opciones = [o for o in esquema["anyOf"] if o.get("type") != "null"]
+        admite_null = len(opciones) < len(esquema["anyOf"])
+        if len(opciones) == 1:
+            base = {k: v for k, v in esquema.items() if k not in ("anyOf", "default")}
+            simple = _simplificar({**opciones[0], **base}, definiciones)
+            # Groq valida los argumentos contra el esquema: si el campo es opcional, el modelo
+            # tiene que poder mandar null (si no, la llamada entera falla con 400).
+            if admite_null and isinstance(simple.get("type"), str):
+                simple["type"] = [simple["type"], "null"]
+                if "enum" in simple:
+                    simple["enum"] = [*simple["enum"], None]
+            return simple
+    return {
+        clave: _simplificar(valor, definiciones)
+        for clave, valor in esquema.items()
+        if clave not in OMITIR_EN_ESQUEMA and not (clave == "default" and valor is None)
+    }
+
+
+# Lo que no aporta al modelo y ocupa tokens: los límites se validan igualmente con Pydantic al
+# proponer, y si algo no cumple, el error vuelve al modelo para que lo corrija.
+OMITIR_EN_ESQUEMA = {
+    "title", "$defs", "additionalProperties", "maxLength", "minLength", "maximum", "minimum",
+    "exclusiveMinimum", "maxItems", "minItems",
+}
+
+
+def _definicion_accion(nombre, tipo):
+    esquema = tipo.esquema.model_json_schema()
+    parametros = _simplificar(esquema, esquema.get("$defs", {}))
+    parametros["type"] = "object"
+    parametros.setdefault("properties", {})
+    parametros.pop("description", None)
+    parametros["required"] = esquema.get("required", [])
+    return {
+        "type": "function",
+        "function": {
+            "name": nombre,
+            "description": tipo.descripcion + " Requiere aprobación humana: solo prepara la propuesta.",
+            "parameters": parametros,
+        },
+    }
+
+
+DEFINICIONES_HERRAMIENTAS = DEFINICIONES_LECTURA + [
+    _definicion_accion(nombre, tipo) for nombre, tipo in aprobaciones.ACCIONES.items()
+]
+
+
+def construir_herramientas(db, usuario_id=None, pregunta="", idioma="es"):
+    herramientas = _herramientas_lectura(db)
+    for nombre in aprobaciones.ACCIONES:
+        herramientas[nombre] = lambda _nombre=nombre, **argumentos: aprobaciones.proponer(
+            db, usuario_id, pregunta, idioma, _nombre, argumentos
+        )
+    return herramientas
+
+
+SYSTEM_PROMPT = """Eres Anisa, la asistente del equipo de Atención al Paciente Internacional de un hospital.
+Hoy es {hoy}. Responde de forma breve y clara en {idioma_respuesta}.
+
+Puedes consultar pacientes, su ficha (incluida la medicación), la agenda, las facturas pendientes y la
+documentación de aseguradoras. También puedes preparar acciones: dar de alta o corregir pacientes,
+agendar, mover, confirmar o cancelar citas, registrar consultas, fianzas, facturas, informes y
+medicación, resumir informes, crear videoconsultas y redactar mensajes.
+
+Reglas:
+- Toda acción de escritura requiere aprobación explícita del operador, pero esa aprobación la da con un
+  botón en la interfaz, no por chat. Por eso, cuando te pidan una acción y tengas los datos
+  obligatorios, LLAMA DIRECTAMENTE a la herramienta de escritura: ella crea la propuesta que el
+  operador aprueba o descarta. No describas la acción en texto ni pidas "¿confirmas?" en el chat.
+  Nunca afirmes que algo ya se ha hecho.
+- Para las citas de un paciente concreto usa ficha_paciente (o listar_citas con paciente_id), no la
+  agenda de todo el departamento.
+- Antes de proponer una acción sobre un paciente, identifícalo con buscar_pacientes; si hay varios
+  candidatos o falta un dato obligatorio (fecha, especialista, importe…), pregunta en vez de inventarlo.
+- Las fechas van en formato AAAA-MM-DD y las horas en AAAA-MM-DD HH:MM. Interpreta "mañana", "el
+  lunes", etc. a partir de la fecha de hoy.
+- Cuando respondas sobre un paciente, consulta su ficha y ten en cuenta la medicación activa
+  registrada (por ejemplo, menciónala si es relevante para una cita o un informe). No des consejo
+  clínico: las dudas sobre medicación o interacciones son para el médico.
+- Redacta los mensajes al paciente en el idioma del paciente.
+- Si usas consultar_documentacion, cita el documento y la sección de donde sale la información; si
+  no encuentra nada relevante, dilo claramente en vez de inventar una respuesta."""
 
 
 IDIOMAS_RESPUESTA = {"es": "español", "en": "inglés", "ar": "árabe", "fr": "francés"}
@@ -162,10 +208,10 @@ ERRORES_LIMITE = {
     "fr": "Je n’ai pas pu terminer la demande après plusieurs étapes. Essayez de la diviser en une tâche plus simple.",
 }
 REVISION_ACCIONES = {
-    "es": "Revisa las propuestas y aprueba o descarta cada acción. Todavía no se han enviado mensajes ni modificado citas.",
-    "en": "Review the proposals and approve or discard each action. No messages have been sent or appointments changed yet.",
-    "ar": "راجع المقترحات ووافق على كل إجراء أو ارفضه. لم تُرسل أي رسائل ولم تُعدّل المواعيد بعد.",
-    "fr": "Vérifiez les propositions et approuvez ou refusez chaque action. Aucun message n’a été envoyé ni rendez-vous modifié.",
+    "es": "He preparado las acciones. Revísalas y apruébalas o descártalas: todavía no se ha ejecutado nada.",
+    "en": "I have prepared the actions. Review them and approve or discard each one. No messages have been sent and nothing has been changed yet.",
+    "ar": "جهّزتُ الإجراءات. راجعها ووافق على كل إجراء أو ارفضه: لم يُنفَّذ أي شيء بعد.",
+    "fr": "J’ai préparé les actions. Vérifiez-les et approuvez ou refusez chacune : rien n’a encore été exécuté.",
 }
 
 
@@ -179,20 +225,26 @@ def preguntar(pregunta, db, idioma="es", usuario_id=None):
     """Devuelve una tupla: (respuesta_final_en_texto, lista_de_pasos_dados)."""
     herramientas_disponibles = construir_herramientas(db, usuario_id, pregunta, idioma)
     mensajes = [
-        {"role": "system", "content": SYSTEM_PROMPT.format(idioma_respuesta=IDIOMAS_RESPUESTA[idioma])},
+        {"role": "system", "content": SYSTEM_PROMPT.format(
+            idioma_respuesta=IDIOMAS_RESPUESTA[idioma], hoy=date.today().strftime("%Y-%m-%d (%A)"),
+        )},
         {"role": "user", "content": pregunta},
     ]
     pasos = []
 
     for _ in range(MAX_PASOS):
-        try:
-            respuesta = cliente.chat.completions.create(
-                model=MODELO,
-                messages=mensajes,
-                tools=DEFINICIONES_HERRAMIENTAS,
-            )
-        except Exception as excepcion:
-            raise ErrorAgente(ERRORES_PROVEEDOR.get(idioma, ERRORES_PROVEEDOR["es"]), pasos) from excepcion
+        respuesta = None
+        for intento in range(2):  # un reintento: Groq falla a veces al generar la llamada a herramienta
+            try:
+                respuesta = cliente.chat.completions.create(
+                    model=MODELO,
+                    messages=mensajes,
+                    tools=DEFINICIONES_HERRAMIENTAS,
+                )
+                break
+            except Exception as excepcion:
+                if intento == 1:
+                    raise ErrorAgente(ERRORES_PROVEEDOR.get(idioma, ERRORES_PROVEEDOR["es"]), pasos) from excepcion
         mensaje = respuesta.choices[0].message
 
         if not mensaje.tool_calls:
@@ -217,7 +269,8 @@ def preguntar(pregunta, db, idioma="es", usuario_id=None):
         )
 
         for llamada in mensaje.tool_calls:
-            nombre_funcion = llamada.function.name
+            # El modelo a veces deforma el nombre ("functions.listar_citas", espacios de ancho cero).
+            nombre_funcion = llamada.function.name.replace("\u200b", "").strip().split(".")[-1]
             argumentos = None
             resultado = None
             error = None
@@ -227,7 +280,7 @@ def preguntar(pregunta, db, idioma="es", usuario_id=None):
                 resultado = funcion(**argumentos)
             except Exception as excepcion:
                 db.rollback()  # deja la sesión limpia si la herramienta falló a mitad de un commit
-                error = str(excepcion)
+                error = excepcion.mensaje if isinstance(excepcion, gestion.ErrorNegocio) else str(excepcion)
 
             pasos.append(
                 {
@@ -243,7 +296,7 @@ def preguntar(pregunta, db, idioma="es", usuario_id=None):
                     "role": "tool",
                     "tool_call_id": llamada.id,
                     "content": json.dumps(
-                        {"resultado": resultado, "error": error}, ensure_ascii=False
+                        {"resultado": _compacto(resultado), "error": error}, ensure_ascii=False, default=str
                     ),
                 }
             )
