@@ -60,7 +60,12 @@ def require_rol(*roles_permitidos):
     return verificador
 
 
-# Quién puede provocar efectos hacia el paciente (correos, cambios de cita).
-puede_actuar = require_rol("admin", "coordinador")
+# Roles del personal que trabaja con pacientes: pueden crear y modificar datos (pacientes,
+# citas, consultas, facturas…), enviar mensajes y aprobar las acciones del asistente.
+#   admin          → todo, y además lee la auditoría
+#   coordinador    → coordinación del equipo internacional
+#   administrativo → personal administrativo del día a día
+ROLES_OPERATIVOS = ("admin", "coordinador", "administrativo")
+puede_actuar = require_rol(*ROLES_OPERATIVOS)
 # El registro de auditoría solo lo lee quien supervisa, no quien es auditado.
 puede_auditar = require_rol("admin")

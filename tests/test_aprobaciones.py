@@ -28,7 +28,7 @@ def db():
             Usuario(id=3, nombre="Lectura", email="read@example.test", rol="lector", password_hash="unused"),
             Paciente(id=1, nombre="Fátima", email="fatima@example.test", idioma="ar"),
             Cita(id=1, paciente_id=1, fecha=(datetime.now() + timedelta(days=2)).strftime("%Y-%m-%d %H:%M"),
-                 estado="programada", medico="Doctora Demo", especialidad="Revisión"),
+                 estado="confirmada", medico="Doctora Demo", especialidad="Revisión"),
         ])
         session.commit()
         yield session
@@ -133,10 +133,10 @@ def test_cita_se_modifica_solo_al_aprobar(db, accion):
         "cita_id": 1, "accion": accion, "nueva_fecha": nueva_fecha,
     })
     assert db.get(Cita, 1).fecha == fecha_original
-    assert db.get(Cita, 1).estado == "programada"
+    assert db.get(Cita, 1).estado == "confirmada"
     resultado = aprobaciones.decidir(db, 1, propuesta["id"], "aprobar")
     assert resultado.estado == "completada"
-    assert db.get(Cita, 1).estado == ("cancelada" if accion == "cancelar" else "programada")
+    assert db.get(Cita, 1).estado == ("cancelada" if accion == "cancelar" else "confirmada")
     assert db.get(Cita, 1).fecha == (fecha_original if accion == "cancelar" else nueva_fecha)
 
 
@@ -145,7 +145,7 @@ def test_cita_modificada_despues_de_proponer_no_se_sobrescribe(db):
     db.get(Cita, 1).fecha = "2030-01-01 10:00"
     db.commit()
     assert aprobaciones.decidir(db, 1, propuesta["id"], "aprobar").estado == "fallida"
-    assert db.get(Cita, 1).estado == "programada"
+    assert db.get(Cita, 1).estado == "confirmada"
     assert db.get(Cita, 1).fecha == "2030-01-01 10:00"
 
 

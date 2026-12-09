@@ -10,11 +10,11 @@ const initials = (name = "") => name.split(" ").slice(0, 2).map((part) => part[0
 export default function Inicio() {
   const user = useUsuario();
   const { t, formatDate, currency, number, locale } = useLocale();
-  const resource = useResource(["/citas/proximas?dias=1", "/citas/proximas?dias=7", "/pagos/pendientes"]);
+  const resource = useResource(["/citas/proximas?dias=1", "/citas/proximas?dias=7", "/facturas?estado=pendiente"]);
   if (resource.loading || resource.error) return <ResourceState resource={resource} />;
 
   const [today, week, payments] = resource.data;
-  const total = payments.reduce((sum, payment) => sum + payment.importe, 0);
+  const total = payments.reduce((sum, payment) => sum + payment.total, 0);
   const hour = new Date().getHours();
   const greeting = t(hour < 12 ? "morning" : hour < 20 ? "afternoon" : "evening");
   const date = new Intl.DateTimeFormat(locale, { weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(new Date());
@@ -65,12 +65,12 @@ export default function Inicio() {
         </section>
         <div className="space-y-6">
           <section className="panel">
-            <div className="panel-heading"><h2>{t("outstanding")}</h2><Link to="/pagos" className="text-link">{t("allPayments")}<ArrowRight className="direction-arrow" size={15} aria-hidden="true" /></Link></div>
+            <div className="panel-heading"><h2>{t("outstanding")}</h2><Link to="/facturacion" className="text-link">{t("allPayments")}<ArrowRight className="direction-arrow" size={15} aria-hidden="true" /></Link></div>
             {payments.length === 0 ? <EmptyState>{t("noPayments")}</EmptyState> : payments.slice(0, 4).map((payment) => (
               <article className="appointment-row" key={payment.id}>
                 <span className="avatar" aria-hidden="true">{initials(payment.paciente_nombre)}</span>
                 <div className="min-w-0 flex-1"><p className="font-semibold truncate">{payment.paciente_nombre}</p><p className="meta truncate">{payment.concepto}</p></div>
-                <p className="font-semibold shrink-0">{currency(payment.importe)}</p>
+                <p className="font-semibold shrink-0">{currency(payment.total)}</p>
               </article>
             ))}
           </section>

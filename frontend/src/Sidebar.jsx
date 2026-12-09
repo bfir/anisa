@@ -1,6 +1,6 @@
 import { NavLink, useLocation } from "react-router-dom";
 import { useEffect, useRef } from "react";
-import { LayoutGrid, Users, Calendar, MessageSquare, CreditCard, BarChart3, Settings, Bot, ShieldCheck, Menu } from "lucide-react";
+import { LayoutGrid, Users, Calendar, MessageSquare, CreditCard, BarChart3, Settings, Bot, ShieldCheck, Menu, Video } from "lucide-react";
 import { useUsuario } from "./usuarioContext";
 import { useLocale } from "./localeContext";
 import { Brand } from "./Ui";
@@ -8,13 +8,14 @@ import { Brand } from "./Ui";
 const managementLinks = [
   { to: "/", key: "home", icon: LayoutGrid },
   { to: "/pacientes", key: "patients", icon: Users },
-  { to: "/citas", key: "appointments", icon: Calendar },
+  { to: "/citas", key: "calendar", icon: Calendar },
+  { to: "/videoconsultas", key: "videoCalls", icon: Video },
   { to: "/mensajes", key: "messages", icon: MessageSquare },
   { to: "/asistente", key: "assistant", icon: Bot },
 ];
 const adminLinks = [
-  { to: "/pagos", key: "payments", icon: CreditCard },
-  { to: "/informes", key: "reports", icon: BarChart3 },
+  { to: "/facturacion", key: "billing", icon: CreditCard },
+  { to: "/estadisticas", key: "statistics", icon: BarChart3 },
   { to: "/auditoria", key: "audit", icon: ShieldCheck, role: "admin" },
   { to: "/ajustes", key: "settings", icon: Settings },
 ];

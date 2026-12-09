@@ -3,34 +3,6 @@ from datetime import datetime
 from pydantic import BaseModel, Field, model_validator
 from typing import Literal
 
-class Paciente(BaseModel):
-    id: int
-    nombre: str
-    pais: str
-    idioma: str
-    pasaporte: str
-    telefono: str
-    email: str
-    aseguradora: str
-    
-class Cita(BaseModel):
-    id: int
-    paciente_id: int
-    fecha: str
-    especialidad: str
-    medico: str
-    estado: str
-    paciente_nombre: str | None = None
-    
-class Pago(BaseModel):
-    id: int
-    paciente_id: int
-    concepto: str
-    importe: float
-    estado: str
-    fecha_emision: str
-    paciente_nombre: str | None = None
-
 class MensajeNuevo(BaseModel):
     paciente_id: int
     tipo: str
@@ -64,14 +36,15 @@ class MensajePropuesto(MensajeNuevo):
 
 class CitaPropuesta(BaseModel):
     cita_id: int = Field(gt=0)
-    accion: Literal["reprogramar", "cancelar"]
-    nueva_fecha: str | None = None
+    accion: Literal["reprogramar", "cancelar", "confirmar"]
+    nueva_fecha: str | None = Field(default=None, description="AAAA-MM-DD HH:MM, solo para reprogramar")
 
     @model_validator(mode="after")
     def validar_fecha(self):
         if self.accion == "reprogramar":
             if not self.nueva_fecha:
                 raise ValueError("Falta la nueva fecha")
+            self.nueva_fecha = self.nueva_fecha.replace("T", " ")[:16]
             fecha = datetime.strptime(self.nueva_fecha, "%Y-%m-%d %H:%M")
             if fecha <= datetime.now():
                 raise ValueError("La nueva fecha debe ser futura")
@@ -82,15 +55,17 @@ class CitaPropuesta(BaseModel):
 
 class AccionPropuesta(BaseModel):
     id: int
-    herramienta: Literal["enviar_mensaje", "modificar_cita"]
+    herramienta: str
     argumentos: dict
-    paciente: dict
+    paciente: dict | None = None  # None solo al crear un paciente nuevo
     cita: dict | None = None
     estado: Literal["pendiente", "en_curso", "completada", "rechazada", "caducada", "fallida"]
     idioma: Literal["es", "en", "ar", "fr"]
     expira_en: str
     decidido_en: str | None = None
+    decidido_por: dict | None = None  # {"id", "nombre"} de quien aprobó o descartó
     resultado: dict | None = None
+    error: str | None = None
 
 
 class DecisionAccion(BaseModel):
@@ -105,6 +80,7 @@ class RegistroAuditoria(BaseModel):
     respuesta: str | None = None
     pasos: list[dict]
     creado_en: str
+    origen: str | None = None
 
 class Token(BaseModel):
     access_token: str
@@ -117,6 +93,3 @@ class UsuarioOut(BaseModel):
     email: str
     rol: str
 
-class CitaActualizar(BaseModel):
-    accion: Literal["reprogramar", "cancelar"]
-    nueva_fecha: str | None = None
